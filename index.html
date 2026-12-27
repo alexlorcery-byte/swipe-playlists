@@ -7,6 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Swipe">
 <meta name="theme-color" content="#0f2a2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <title>Swipe – mes playlists</title>
 <style>
 :root{--bg:#0f2a2e;--panel:#17393e;--line:#2c5358;--ink:#f3efe0;--dim:#a9c0bd;--keep:#ff7a59;--pass:#8fb8c9}
@@ -69,6 +72,9 @@ li>button:last-child:not(.t){min-width:44px;min-height:44px;color:var(--dim)}
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;text-align:center}
 #toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+.full{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;padding:8px 16px;border-radius:12px;background:var(--line);color:var(--ink);text-decoration:none;font-weight:600}
+#install{flex:none;margin-top:10px;width:100%;font-size:14px}
+ol{padding-left:22px;margin:10px 0}ol li{display:list-item;border:0;padding:4px 0}
 </style>
 </head>
 <body>
@@ -78,6 +84,7 @@ li>button:last-child:not(.t){min-width:44px;min-height:44px;color:var(--dim)}
     <button class="pick" id="openSource"><small>Je découvre</small><b id="srcName"></b></button>
     <button class="pick" id="openList"><small>J’ajoute à</small><b id="plName"></b></button>
   </header>
+  <button class="btn" id="install" hidden>Mettre l’appli sur mon écran d’accueil</button>
   <main id="deck" aria-live="polite"></main>
   <div id="actions">
     <button id="no" aria-label="Passer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -103,10 +110,27 @@ li>button:last-child:not(.t){min-width:44px;min-height:44px;color:var(--dim)}
   <div class="top"><h1 id="h1l">Mes playlists</h1><button class="btn" data-close>Fermer</button></div>
   <div class="row" id="tabs"></div>
   <form id="fNew" style="margin-top:10px"><input id="qNew" aria-label="Nom de la nouvelle playlist" placeholder="Nouvelle playlist" maxlength="60" required><button class="btn">Créer</button></form>
+  <button class="btn" id="openDz" style="margin-top:10px">Reprendre une playlist de mon compte Deezer</button>
   <h3 id="count"></h3>
-  <div class="row"><button class="btn main" id="csv">Télécharger le CSV</button><button class="btn" id="copy">Copier la liste</button><button class="btn" id="rename">Renommer</button><button class="btn" id="del">Supprimer</button></div>
+  <div class="row"><button class="btn main" id="csv">Télécharger le CSV</button><button class="btn" id="csvNew">CSV des ajouts seulement</button><button class="btn" id="copy">Copier la liste</button><button class="btn" id="rename">Renommer</button><button class="btn" id="del">Supprimer</button></div>
   <p class="note">Pour la retrouver dans Deezer, importe le fichier CSV avec un service comme Soundiiz ou TuneMyMusic.</p>
   <ul id="tracks"></ul>
+</dialog>
+<dialog id="dDz" aria-labelledby="h1d">
+  <div class="top"><h1 id="h1d">Mes playlists Deezer</h1><button class="btn" data-close>Fermer</button></div>
+  <form id="fDz"><input id="qDz" aria-label="Lien de ton profil ou d’une de tes playlists Deezer" placeholder="Lien de ton profil ou d’une playlist" required><button class="btn">Afficher</button></form>
+  <p class="note">Colle le lien de ton profil (deezer.com/profile/…) ou d’une playlist que tu as créée. Seules tes playlists publiques apparaissent.</p>
+  <p class="note" id="dzMsg" role="status"></p>
+  <ul id="dzLists"></ul>
+</dialog>
+
+<dialog id="dInstall" aria-labelledby="h1i">
+  <div class="top"><h1 id="h1i">Sur l’écran d’accueil</h1><button class="btn" data-close>Fermer</button></div>
+  <h3>iPhone</h3>
+  <ol><li>Ouvre cette page dans <b>Safari</b>. Depuis une autre appli, l’option peut manquer.</li><li>Appuie sur le bouton de partage (un carré avec une flèche vers le haut). S’il est caché, cherche-le dans le menu « … ».</li><li>Fais défiler la liste et choisis « Sur l’écran d’accueil », puis « Ajouter ».</li></ol>
+  <h3>Android</h3>
+  <ol><li>Ouvre cette page dans <b>Chrome</b>.</li><li>Appuie sur le menu ⋮.</li><li>Choisis « Ajouter à l’écran d’accueil » ou « Installer l’application ».</li></ol>
+  <button class="btn main" id="copyUrl">Copier l’adresse de la page</button>
 </dialog>
 <div id="toast" role="status"></div>
 
@@ -193,6 +217,7 @@ function makeCard(t){
   cov.append(img,b);
   const bar=el('div','bar');bar.append(el('i'));
   const inf=el('div','info');inf.append(el('h2','',t.title),el('p','',t.artist),el('p','',t.album));
+  const f=el('a','full','Écouter en entier dans Deezer');f.href='https://www.deezer.com/track/'+t.id;f.target='_blank';f.rel='noopener';f.onclick=()=>{wants=false;audio.pause()};inf.append(f);
   c.append(el('span','stamp k','Je garde'),el('span','stamp p','Je passe'),cov,bar,inf);
   drag(c);return c;
 }
@@ -239,7 +264,7 @@ function undo(){
 function drag(c){
   let id=null,x0,y0,dx=0,dy=0,t0;
   const reset=()=>{c.classList.add('back');c.style.transform='';c.querySelectorAll('.stamp').forEach(s=>s.style.opacity=0)};
-  c.addEventListener('pointerdown',e=>{if(id!==null||c.inert||e.button||e.target.closest('button'))return;id=e.pointerId;x0=e.clientX;y0=e.clientY;dx=dy=0;t0=e.timeStamp;c.classList.remove('back');c.setPointerCapture(id)});
+  c.addEventListener('pointerdown',e=>{if(id!==null||c.inert||e.button||e.target.closest('button,a'))return;id=e.pointerId;x0=e.clientX;y0=e.clientY;dx=dy=0;t0=e.timeStamp;c.classList.remove('back');c.setPointerCapture(id)});
   c.addEventListener('pointermove',e=>{if(e.pointerId!==id)return;dx=e.clientX-x0;dy=e.clientY-y0;
     c.style.transform=`translate(${dx}px,${dy*.4}px) rotate(${dx/18}deg)`;
     c.querySelector('.k').style.opacity=Math.min(1,Math.max(0,dx/90));c.querySelector('.p').style.opacity=Math.min(1,Math.max(0,-dx/90))});
@@ -273,6 +298,7 @@ function drawList(){
   const min=Math.round(p.tracks.reduce((a,t)=>a+(t.duration||0),0)/60);
   $('count').textContent=p.tracks.length?`${p.tracks.length} titre${p.tracks.length>1?'s':''}, ${min} min`:'Aucun titre pour l’instant';
   $('csv').disabled=$('copy').disabled=!p.tracks.length;$('del').disabled=S.lists.length<2;
+  $('csvNew').hidden=!p.tracks.some(t=>t.old);$('csvNew').disabled=p.tracks.every(t=>t.old);
   $('tracks').replaceChildren(...p.tracks.slice().reverse().map(t=>{
     const li=el('li'),im=el('img');im.alt='';im.loading='lazy';im.src=t.thumb||t.cover;
     const a=el('a','t');a.href='https://www.deezer.com/track/'+t.id;a.target='_blank';a.rel='noopener';a.append(el('b','',t.title),el('span','',t.artist));
@@ -285,15 +311,63 @@ $('openList').onclick=()=>{drawList();$('dList').showModal()};
 $('fNew').onsubmit=e=>{e.preventDefault();const v=$('qNew').value.trim();if(!v)return;const p=newPl(v);S.lists.push(p);$('qNew').value='';switchTo(p.id)};
 $('rename').onclick=()=>{const v=prompt('Nouveau nom',cur().name);if(v&&v.trim()){cur().name=v.trim().slice(0,60);save();drawList();draw()}};
 $('del').onclick=()=>{const p=cur();if(!confirm(`Supprimer « ${p.name} » et ses ${p.tracks.length} titres ?`))return;S.lists=S.lists.filter(l=>l!==p);switchTo(S.lists[0].id)};
-$('csv').onclick=()=>{const q=s=>'"'+String(s).replace(/"/g,'""')+'"',p=cur();
-  const txt='\ufeff'+[['Title','Artist','Album','Deezer URL'],...p.tracks.map(t=>[t.title,t.artist,t.album,'https://www.deezer.com/track/'+t.id])].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=el('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/csv'}));a.download=p.name.replace(/[\\/:*?"<>|]/g,'-')+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
+const csv=onlyNew=>{const q=s=>'"'+String(s).replace(/"/g,'""')+'"',p=cur();
+  const txt='\ufeff'+[['Title','Artist','Album','Deezer URL'],...p.tracks.filter(t=>!onlyNew||!t.old).map(t=>[t.title,t.artist,t.album,'https://www.deezer.com/track/'+t.id])].map(r=>r.map(q).join(',')).join('\r\n');
+  const a=el('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/csv'}));a.download=p.name.replace(/[\\/:*?"<>|]/g,'-')+(onlyNew?' - ajouts':'')+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)};
+$('csv').onclick=()=>csv(false);$('csvNew').onclick=()=>csv(true);
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(cur().tracks.map(t=>`${t.artist} - ${t.title}`).join('\n'));toast('Liste copiée')}catch(e){toast('Copie refusée par le navigateur')}};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d.close()}));
 $('no').onclick=()=>choose(false);$('yes').onclick=()=>choose(true);$('undo').onclick=undo;
 addEventListener('keydown',e=>{if(document.querySelector('dialog[open]')||e.repeat)return;
-  if(e.key==='ArrowRight')choose(true);else if(e.key==='ArrowLeft')choose(false);else if(e.key==='Backspace')undo();else if(e.key===' '&&!e.target.closest('button')){e.preventDefault();toggle()}});
+  if(e.key==='ArrowRight')choose(true);else if(e.key==='ArrowLeft')choose(false);else if(e.key==='Backspace')undo();else if(e.key===' '&&!e.target.closest('button,a')){e.preventDefault();toggle()}});
+/* Playlists publiques d'un compte Deezer, lues sans connexion. */
+async function all(path){const out=[];for(let i=0;i<5000;){const d=await dz(path,{limit:100,index:i});out.push(...d.data);i+=100;if(!d.data.length||i>=(d.total||0))break}return out}
+async function showDz(){
+  const msg=$('dzMsg'),ul=$('dzLists');ul.replaceChildren();msg.textContent='Je cherche tes playlists…';
+  try{
+    const ls=(await all(`/user/${S.user.id}/playlists`)).filter(l=>l.nb_tracks);
+    msg.textContent=ls.length?`${S.user.name} : ${ls.length} playlist${ls.length>1?'s':''}`:'Aucune playlist publique sur ce compte.';
+    ul.replaceChildren(...ls.map(l=>{const li=el('li'),im=el('img');im.alt='';im.loading='lazy';im.src=l.picture_small||'';const b=el('button','t');b.append(el('b','',l.is_loved_track?'Coups de cœur':l.title),el('span','',`${l.nb_tracks} titres`));b.onclick=()=>importDz(l);li.append(im,b);return li}));
+  }catch(e){msg.textContent=/no data/i.test(e.message)?'Aucune playlist publique trouvée. Vérifie dans Deezer que ton profil et tes playlists sont publics.':e.message}
+}
+let importing=false;
+async function importDz(l){
+  if(importing)return;
+  const had=S.lists.find(p=>p.dz===l.id);
+  if(had){$('dDz').close();switchTo(had.id);toast('Cette playlist est déjà dans l’appli');return}
+  importing=true;$('dzMsg').textContent='Je récupère les titres…';
+  try{
+    const ts=await all(`/playlist/${l.id}/tracks`),ids=new Set(),p=newPl(l.is_loved_track?'Coups de cœur':l.title);p.dz=l.id;
+    for(const t of ts){if(ids.has(t.id)||!t.artist)continue;ids.add(t.id);const{preview,cover,...k}=slim(t);p.tracks.push({...k,old:1})}
+    if(!p.tracks.length)throw Error('Aucun titre lisible dans cette playlist.');
+    S.lists.push(p);S.cur=p.id;S.src={type:'likes',name:'Dans le même style'};
+    try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){S.lists.pop();S.cur=S.lists[0].id;save();throw Error('Plus assez de place sur cet appareil pour cette playlist.')}
+    $('dDz').close();$('dList').close();restart();toast(`${p.tracks.length} titres repris. Swipe pour en ajouter !`);
+  }catch(e){$('dzMsg').textContent=e.message}
+  finally{importing=false}
+}
+$('openDz').onclick=()=>{$('dDz').showModal();if(S.user)showDz()};
+$('fDz').onsubmit=async e=>{e.preventDefault();const v=$('qDz').value.trim(),msg=$('dzMsg');
+  const u=v.match(/(?:profile|user)\/(\d+)/)||v.match(/^(\d+)$/),pl=v.match(/playlist\/(\d+)/);
+  if(!u&&!pl){msg.textContent='Je ne reconnais pas ce lien. Si c’est un lien court (link.deezer.com), ouvre-le dans un navigateur et copie l’adresse complète.';return}
+  msg.textContent='Je cherche ton compte…';
+  try{let id=u&&u[1];if(!id)id=(await dz('/playlist/'+pl[1],{limit:1})).creator.id;
+    const d=await dz('/user/'+id);S.user={id:d.id,name:d.name};save();showDz();
+  }catch(x){msg.textContent='Compte introuvable. Vérifie le lien, et que la playlist est publique.'}};
+
+/* Installation */
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+let ask=null;$('install').hidden=!!standalone||!matchMedia('(pointer:coarse)').matches;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('install').hidden=false});
+addEventListener('appinstalled',()=>$('install').hidden=true);
+$('install').onclick=()=>{if(ask){ask.prompt();ask=null}else $('dInstall').showModal()};
+$('copyUrl').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);toast('Adresse copiée')}catch(e){prompt('Copie cette adresse',location.href)}};
+
+/* Garde la carte en cours si le téléphone ferme l'appli pendant qu'on écoute dans Deezer. */
+document.addEventListener('visibilitychange',()=>{if(document.hidden){S.resume={cur:S.cur,page,queue:queue.slice(0,20)};save()}});
+if(S.resume&&S.resume.cur===S.cur){queue=S.resume.queue;page=S.resume.page}
+delete S.resume;
 draw();refill();
 </script>
 </body>
