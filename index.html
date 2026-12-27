@@ -33,7 +33,7 @@ header{display:flex;gap:8px;flex:none}
 .card.back{transition:transform .25s ease-out}
 .cover{flex:1;min-height:0;position:relative;background:#0a1f22}
 .cover img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-.play{position:absolute;right:14px;bottom:14px;width:60px;height:60px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center}
+.play{position:absolute;right:14px;bottom:14px;min-height:60px;padding:0 22px 0 16px;border-radius:30px;background:var(--ink);color:var(--bg);display:flex;align-items:center;gap:8px;font-weight:700;font-size:17px}
 .play svg{width:26px;height:26px;fill:currentColor}
 .bar{height:4px;background:var(--line);flex:none}.bar i{display:block;height:100%;width:0;background:var(--keep)}
 .info{flex:none;padding:14px 18px 18px}
@@ -72,6 +72,7 @@ li>button:last-child:not(.t){min-width:44px;min-height:44px;color:var(--dim)}
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9;text-align:center}
 #toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
 .full{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;padding:8px 16px;border-radius:12px;background:var(--line);color:var(--ink);text-decoration:none;font-weight:600}
 #install{flex:none;margin-top:10px;width:100%;font-size:14px}
 ol{padding-left:22px;margin:10px 0}ol li{display:list-item;border:0;padding:4px 0}
@@ -95,7 +96,8 @@ ol{padding-left:22px;margin:10px 0}ol li{display:list-item;border:0;padding:4px 
 
 <dialog id="dSource" aria-labelledby="h1s">
   <div class="top"><h1 id="h1s">Que veux-tu découvrir&nbsp;?</h1><button class="btn" data-close>Fermer</button></div>
-  <button class="btn main" id="fromLikes">Dans le style de ma playlist</button>
+  <div class="row"><button class="btn main" id="random">Au hasard, tous les styles</button>
+  <button class="btn main" id="fromLikes">Dans le style de ma playlist</button></div>
   <h3>À partir d’un artiste</h3>
   <form id="fArtist"><input id="qArtist" aria-label="Nom d’un artiste" placeholder="Nom de l’artiste" required><button class="btn">Chercher</button></form>
   <ul id="artists"></ul>
@@ -141,7 +143,7 @@ const KEY='swipe-playlists-v1';
 const newPl=name=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,tracks:[],seen:[]});
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!Array.isArray(S.lists)||!S.lists.length){const p=newPl('Ma playlist');S={lists:[p],cur:p.id,src:{type:'chart',id:0,name:'Titres du moment'}}}
+if(!S||!Array.isArray(S.lists)||!S.lists.length){const p=newPl('Ma playlist');S={lists:[p],cur:p.id,src:{type:'random',name:'Au hasard'}}}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Sauvegarde impossible sur cet appareil')}};
 const cur=()=>S.lists.find(p=>p.id===S.cur)||S.lists[0];
 let tT;function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(tT);tT=setTimeout(()=>$('toast').classList.remove('on'),2200)}
@@ -162,10 +164,16 @@ const slim=t=>({id:t.id,title:t.title,artist:t.artist.name,artistId:t.artist.id,
 const rnd=a=>a[Math.floor(Math.random()*a.length)];
 let queue=[],hist=[],gen=0,loading=false,page=0,ended=false,error='';
 
+let radios=null;
 async function fetchBatch(){
   const src=S.src;
   if(src.type==='chart'){const d=await dz(`/chart/${src.id}/tracks`,{limit:50,index:50*page});return{list:d.data,end:d.data.length<50||page>=5}}/* pas de « next » fiable ici */
   if(src.type==='playlist'){const d=await dz(`/playlist/${src.id}/tracks`,{limit:50,index:50*page});return{list:d.data,end:!d.data.length||!d.next}}
+  if(src.type==='random'){
+    radios=radios||(await dz('/radio')).data;
+    const id=rnd(radios).id,d=await dz(`/radio/${id}/tracks`,{limit:40}).catch(e=>{if(/joindre|répond/.test(e.message))throw e;radios=radios.filter(x=>x.id!==id);return{data:[]}});
+    return{list:(d.data||[]).sort(()=>Math.random()-.5).slice(0,4),end:false};
+  }
   let id=src.id;
   if(src.type==='likes'){const t=cur().tracks;if(!t.length)return{list:[],end:true};id=rnd(t).artistId}
   if(page%2===0){const d=await dz(`/artist/${id}/radio`,{limit:40});return{list:d.data,end:page>=12}}
@@ -175,7 +183,7 @@ async function fetchBatch(){
 }
 async function refill(){
   if(loading||ended||queue.length>=6)return;
-  loading=true;error='';const g=gen;
+  loading=true;error='';const g=gen,src0=S.src.type;
   try{
     for(let i=0;i<6&&queue.length<6&&!ended;i++){
       const r=await fetchBatch();if(g!==gen)return;
@@ -184,7 +192,7 @@ async function refill(){
       for(const t of r.list)if(t.preview&&!known.has(t.id)){known.add(t.id);queue.push(slim(t))}
       draw();
     }
-    if(!queue.length)ended=true;
+    if(!queue.length){if(src0==='random')throw Error('Pas de titre trouvé.');ended=true}
   }catch(e){if(g===gen)error=e.message}
   finally{if(g===gen){loading=false;draw()}}
 }
@@ -193,7 +201,7 @@ function setSource(src){S.src=src;save();$('dSource').close();restart()}
 
 /* Extraits de 30 s : un seul lecteur, débloqué au premier appui. */
 const audio=new Audio();let wants=false,playing=null;
-const PLAY='<svg viewBox="0 0 24 24"><path d="M7 4l14 8-14 8z"/></svg>',PAUSE='<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+const PLAY='<svg viewBox="0 0 24 24"><path d="M7 4l14 8-14 8z"/></svg>';
 function stop(){audio.pause();playing=null}
 function start(t){
   playing=t.id;audio.src=t.preview;
@@ -205,19 +213,26 @@ function start(t){
     }catch(_){if(playing===t.id){toast('Extrait indisponible');icon()}}
   });
 }
+/* Titre complet : c'est l'appli Deezer qui joue, avec le compte de l'utilisateur. */
+function launch(){
+  const t=queue[0];if(!t)return;wants=false;audio.pause();
+  if(!matchMedia('(pointer:coarse)').matches){window.open('https://www.deezer.com/track/'+t.id+'?autoplay=true','deezer');return}
+  location.href='deezer://www.deezer.com/track/'+t.id+'?autoplay=true';
+  setTimeout(()=>{if(document.hidden||!queue[0]||queue[0].id!==t.id)return;const f=document.querySelector(`.card:not(.out)[data-id="${t.id}"] .web`);if(f)f.hidden=false},2500);
+}
 function toggle(){const t=queue[0];if(!t)return;if(playing===t.id&&!audio.paused){wants=false;audio.pause()}else{wants=true;if(playing===t.id&&audio.src&&!audio.error)audio.play().catch(()=>start(t));else start(t)}}
-function icon(){const b=document.querySelector('.card:not(.under):not(.out) .play');if(!b)return;const on=!audio.paused&&!audio.ended;b.innerHTML=on?PAUSE:PLAY;b.setAttribute('aria-label',on?'Mettre l’extrait en pause':'Écouter l’extrait')}
+function icon(){const b=document.querySelector('.card:not(.under):not(.out) .ext');if(b)b.textContent=!audio.paused&&!audio.ended?'Arrêter l’extrait':'Extrait de 30 s'}
 ['play','pause','ended'].forEach(e=>audio.addEventListener(e,icon));
 audio.addEventListener('timeupdate',()=>{const i=document.querySelector('.card:not(.under):not(.out) .bar i');if(i&&audio.duration)i.style.width=100*audio.currentTime/audio.duration+'%'});
 
 function makeCard(t){
   const c=el('article','card');c.dataset.id=t.id;
   const cov=el('div','cover'),img=el('img');img.alt='';img.draggable=false;if(t.cover)img.src=t.cover;
-  const b=el('button','play');b.innerHTML=PLAY;b.setAttribute('aria-label','Écouter l’extrait');b.onclick=toggle;
+  const b=el('button','play');b.innerHTML=PLAY+'<span>Écouter</span>';b.setAttribute('aria-label','Écouter en entier dans Deezer');b.onclick=launch;
   cov.append(img,b);
   const bar=el('div','bar');bar.append(el('i'));
   const inf=el('div','info');inf.append(el('h2','',t.title),el('p','',t.artist),el('p','',t.album));
-  const f=el('a','full','Écouter en entier dans Deezer');f.href='https://www.deezer.com/track/'+t.id;f.target='_blank';f.rel='noopener';f.onclick=()=>{wants=false;audio.pause()};inf.append(f);
+  const o=el('div','opts'),x=el('button','full ext','Extrait de 30 s');x.onclick=toggle;const f=el('a','full web','Ouvrir sur deezer.com');f.hidden=true;f.href='https://www.deezer.com/track/'+t.id;f.target='_blank';f.rel='noopener';f.onclick=()=>{wants=false;audio.pause()};o.append(x,f);inf.append(o);
   c.append(el('span','stamp k','Je garde'),el('span','stamp p','Je passe'),cov,bar,inf);
   drag(c);return c;
 }
@@ -281,6 +296,7 @@ async function openSource(){
     $('genres').replaceChildren(...d.data.map(g=>{const b=el('button','btn',g.id===0?'Tous les genres':g.name);b.onclick=()=>setSource({type:'chart',id:g.id,name:g.id===0?'Titres du moment':g.name});return b}));
   }catch(e){$('genres').replaceChildren(el('p','note','Genres indisponibles : '+e.message))}
 }
+$('random').onclick=()=>setSource({type:'random',name:'Au hasard'});
 $('fromLikes').onclick=()=>setSource({type:'likes',name:'Dans le même style'});
 $('fArtist').onsubmit=async e=>{e.preventDefault();const u=$('artists');u.replaceChildren(el('li','','Recherche…'));
   try{const d=await dz('/search/artist',{q:$('qArtist').value.trim(),limit:6});
@@ -320,7 +336,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('di
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d.close()}));
 $('no').onclick=()=>choose(false);$('yes').onclick=()=>choose(true);$('undo').onclick=undo;
 addEventListener('keydown',e=>{if(document.querySelector('dialog[open]')||e.repeat)return;
-  if(e.key==='ArrowRight')choose(true);else if(e.key==='ArrowLeft')choose(false);else if(e.key==='Backspace')undo();else if(e.key===' '&&!e.target.closest('button,a')){e.preventDefault();toggle()}});
+  if(e.key==='ArrowRight')choose(true);else if(e.key==='ArrowLeft')choose(false);else if(e.key==='Backspace')undo();else if(e.key===' '&&!e.target.closest('button,a')){e.preventDefault();launch()}});
 /* Playlists publiques d'un compte Deezer, lues sans connexion. */
 async function all(path){const out=[];for(let i=0;i<5000;){const d=await dz(path,{limit:100,index:i});out.push(...d.data);i+=100;if(!d.data.length||i>=(d.total||0))break}return out}
 async function showDz(){
